@@ -106,6 +106,7 @@ static UIColor *OCSub(void) {
 @property (nonatomic, assign) NSTimeInterval lastDiscovery;
 @property (nonatomic, strong) UILabel *statusLabel;
 @property (nonatomic, strong) UIView *headerView;
+@property (nonatomic, strong) NSTimer *retryTimer;
 @end
 
 @implementation ServersViewController
@@ -162,7 +163,16 @@ static UIColor *OCSub(void) {
 }
 
 - (void)dealloc {
+    [self.retryTimer invalidate];
     [[NSNotificationCenter defaultCenter] removeObserver:self];
+}
+
+- (void)retryTick {
+    if (self.task) return;
+    NSTimeInterval now = [[NSDate date] timeIntervalSince1970];
+    if (self.servers.count == 0 || now - self.lastDiscovery > 14.0) {
+        [self discover];
+    }
 }
 
 - (void)loadPersisted {
@@ -200,6 +210,14 @@ static UIColor *OCSub(void) {
     if (now - self.lastDiscovery > 2.0) {
         [self discover];
     }
+    [self.retryTimer invalidate];
+    self.retryTimer = [NSTimer scheduledTimerWithTimeInterval:4.0 target:self selector:@selector(retryTick) userInfo:nil repeats:YES];
+}
+
+- (void)viewWillDisappear:(BOOL)animated {
+    [super viewWillDisappear:animated];
+    [self.retryTimer invalidate];
+    self.retryTimer = nil;
 }
 
 - (void)setStatus:(NSString *)text {
@@ -295,7 +313,7 @@ static UIColor *OCSub(void) {
             }
             [ss rebuildList];
             if (fail && out.count == 0) {
-                [ss setStatus:fail];
+                [ss setStatus:[NSString stringWithFormat:@"%@ — пробую снова…", fail]];
             } else {
                 [ss setStatus:[NSString stringWithFormat:@"Найдено компьютеров: %lu", (unsigned long)(ss.discovered.count + ss.manual.count)]];
             }
