@@ -1,0 +1,42 @@
+name: Build OpenCode Remote IPA
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build arm64 iOS 12 app
+        run: |
+          set -e
+          SDK=$(xcrun --sdk iphoneos --show-sdk-path)
+          APP=build/Payload/OpenCode.app
+          mkdir -p "$APP"
+          xcrun --sdk iphoneos clang \
+            -arch arm64 \
+            -miphoneos-version-min=12.0 \
+            -isysroot "$SDK" \
+            -fobjc-arc \
+            -O2 \
+            -Wall \
+            -framework UIKit -framework Foundation -framework WebKit \
+            main.m -o "$APP/OpenCodeRemote"
+          cp Info.plist "$APP/Info.plist"
+          cp icons/*.png "$APP/"
+          printf 'APPL????' > "$APP/PkgInfo"
+          file "$APP/OpenCodeRemote"
+          otool -L "$APP/OpenCodeRemote" | head -20
+          cd build
+          zip -qry ../OpenCodeRemote-1.0.0-unsigned.ipa Payload
+          ls -lh ../OpenCodeRemote-1.0.0-unsigned.ipa
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: opencode-remote-ipa
+          path: OpenCodeRemote-1.0.0-unsigned.ipa
+          if-no-files-found: error
