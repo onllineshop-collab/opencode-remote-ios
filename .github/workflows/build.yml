@@ -24,7 +24,7 @@ jobs:
             -fobjc-arc \
             -O2 \
             -Wall \
-            -framework UIKit -framework Foundation -framework WebKit \
+            -framework UIKit -framework Foundation -framework WebKit -framework CoreGraphics \
             main.m -o "$APP/OpenCodeRemote"
           cp Info.plist "$APP/Info.plist"
           cp icons/*.png "$APP/"
