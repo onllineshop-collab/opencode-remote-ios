@@ -153,13 +153,16 @@ static UIColor *OCSub(void) {
 
 - (void)viewWillLayoutSubviews {
     [super viewWillLayoutSubviews];
-    CGRect f = self.headerView.frame;
-    f.size.width = self.tableView.bounds.size.width;
-    self.headerView.frame = f;
-    CGRect lf = self.statusLabel.frame;
-    lf.size.width = MAX(100.0, self.tableView.bounds.size.width - 28.0);
-    self.statusLabel.frame = lf;
-    self.tableView.tableHeaderView = self.headerView;
+    CGFloat w = self.tableView.bounds.size.width;
+    if (w > 0 && fabs(self.headerView.frame.size.width - w) > 0.5) {
+        CGRect f = self.headerView.frame;
+        f.size.width = w;
+        self.headerView.frame = f;
+        CGRect lf = self.statusLabel.frame;
+        lf.size.width = MAX(100.0, w - 28.0);
+        self.statusLabel.frame = lf;
+        self.tableView.tableHeaderView = self.headerView;
+    }
 }
 
 - (void)dealloc {
