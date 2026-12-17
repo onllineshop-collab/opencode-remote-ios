@@ -292,6 +292,16 @@ static UIColor *OCSub(void) {
             NSNumber *portNum = [m[@"port"] isKindOfClass:[NSNumber class]] ? m[@"port"] : @8787;
             NSString *base = [m[@"url"] isKindOfClass:[NSString class]] ? m[@"url"] : nil;
             NSString *token = [m[@"token"] isKindOfClass:[NSString class]] ? m[@"token"] : @"";
+            BOOL ready = YES;
+            if ([m[@"ready"] isKindOfClass:[NSNumber class]]) {
+                ready = [m[@"ready"] boolValue];
+            }
+            if (!ready) {
+                NSString *where = ip.length ? ip : (base.length ? base : @"Tailscale");
+                NSString *subtitle = [NSString stringWithFormat:@"%@ · нет агента OpenCode", where];
+                [out addObject:@{@"name": name, @"subtitle": subtitle, @"openURL": @"", @"online": @NO, @"ready": @NO}];
+                continue;
+            }
             if (base.length == 0 && ip.length) {
                 base = [NSString stringWithFormat:@"http://%@:%@", ip, portNum];
             }
@@ -303,7 +313,7 @@ static UIColor *OCSub(void) {
                 openURL = [base stringByAppendingFormat:@"%@token=%@", sep, token];
             }
             NSString *subtitle = [NSString stringWithFormat:@"%@:%@ · Tailscale", ip.length ? ip : base, portNum];
-            [out addObject:@{@"name": name, @"subtitle": subtitle, @"openURL": openURL, @"online": @YES}];
+            [out addObject:@{@"name": name, @"subtitle": subtitle, @"openURL": openURL, @"online": @YES, @"ready": @YES}];
         }
         dispatch_async(dispatch_get_main_queue(), ^{
             ServersViewController *ss = weakSelf;
@@ -318,7 +328,19 @@ static UIColor *OCSub(void) {
             if (fail && out.count == 0) {
                 [ss setStatus:[NSString stringWithFormat:@"%@ — пробую снова…", fail]];
             } else {
-                [ss setStatus:[NSString stringWithFormat:@"Найдено компьютеров: %lu", (unsigned long)(ss.discovered.count + ss.manual.count)]];
+                NSUInteger readyCount = 0;
+                for (NSDictionary *x in ss.discovered) {
+                    if ([x isKindOfClass:[NSDictionary class]] && [x[@"openURL"] length] > 0) readyCount++;
+                }
+                for (NSDictionary *x in ss.manual) {
+                    if ([x isKindOfClass:[NSDictionary class]] && [x[@"openURL"] length] > 0) readyCount++;
+                }
+                NSUInteger total = ss.discovered.count + ss.manual.count;
+                if (readyCount < total) {
+                    [ss setStatus:[NSString stringWithFormat:@"ПК в Tailscale: %lu · OpenCode готов: %lu", (unsigned long)total, (unsigned long)readyCount]];
+                } else {
+                    [ss setStatus:[NSString stringWithFormat:@"Компьютеров с OpenCode: %lu", (unsigned long)total]];
+                }
             }
         });
     }];
@@ -339,12 +361,12 @@ static UIColor *OCSub(void) {
     NSMutableArray *all = [NSMutableArray array];
     for (NSDictionary *d in self.discovered) {
         if (![d isKindOfClass:[NSDictionary class]]) continue;
-        if (!d[@"openURL"]) continue;
+        if (!d[@"name"]) continue;
         [all addObject:d];
     }
     for (NSDictionary *d in self.manual) {
         if (![d isKindOfClass:[NSDictionary class]]) continue;
-        if (!d[@"openURL"]) continue;
+        if (!d[@"name"]) continue;
         [all addObject:d];
     }
     self.servers = all;
@@ -388,7 +410,7 @@ static UIColor *OCSub(void) {
             addr = [@"http://" stringByAppendingString:addr];
         }
         if (name.length == 0) name = addr;
-        NSDictionary *entry = @{@"name": name, @"subtitle": @"добавлен вручную", @"openURL": addr, @"online": @NO};
+        NSDictionary *entry = @{@"name": name, @"subtitle": @"добавлен вручную", @"openURL": addr, @"online": @YES, @"ready": @YES};
         [ss.manual addObject:entry];
         [ss saveManual];
         [ss rebuildList];
@@ -415,7 +437,11 @@ static UIColor *OCSub(void) {
     cell.detailTextLabel.font = [UIFont systemFontOfSize:12.0];
     cell.textLabel.text = s[@"name"];
     cell.detailTextLabel.text = s[@"subtitle"];
-    cell.imageView.image = [self dotImageWithColor:(s[@"online"] && [s[@"online"] boolValue]) ? [UIColor colorWithRed:52.0/255.0 green:211.0/255.0 blue:153.0/255.0 alpha:1.0] : [UIColor colorWithRed:107.0/255.0 green:114.0/255.0 blue:128.0/255.0 alpha:1.0]];
+    BOOL isReady = ([s[@"openURL"] length] > 0) && (!s[@"ready"] || [s[@"ready"] boolValue]);
+    UIColor *dotColor = isReady
+        ? [UIColor colorWithRed:52.0/255.0 green:211.0/255.0 blue:153.0/255.0 alpha:1.0]
+        : [UIColor colorWithRed:251.0/255.0 green:191.0/255.0 blue:36.0/255.0 alpha:1.0];
+    cell.imageView.image = [self dotImageWithColor:dotColor];
     cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
     UIView *sel = [[UIView alloc] initWithFrame:cell.bounds];
     sel.backgroundColor = [UIColor colorWithRed:25.0/255.0 green:36.0/255.0 blue:59.0/255.0 alpha:1.0];
@@ -426,6 +452,13 @@ static UIColor *OCSub(void) {
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
     [tableView deselectRowAtIndexPath:indexPath animated:YES];
     NSDictionary *s = self.servers[(NSUInteger)indexPath.row];
+    if ([s[@"openURL"] length] == 0) {
+        NSString *msg = [NSString stringWithFormat:@"На компьютере %@ пока не запущен агент OpenCode Remote.\n\nЗапусти на нём один раз install.bat из архива OpenCodeRemoteAgent-Windows.zip (лежит на основном ПК). После этого компьютер появится здесь с зелёной точкой, и им можно будет управлять.", s[@"name"]];
+        UIAlertController *a = [UIAlertController alertControllerWithTitle:@"Нужен агент OpenCode" message:msg preferredStyle:UIAlertControllerStyleAlert];
+        [a addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]];
+        [self presentViewController:a animated:YES completion:nil];
+        return;
+    }
     NSURL *u = [NSURL URLWithString:s[@"openURL"]];
     if (!u) {
         UIAlertController *a = [UIAlertController alertControllerWithTitle:@"Ошибка" message:@"Некорректный адрес сервера" preferredStyle:UIAlertControllerStyleAlert];
